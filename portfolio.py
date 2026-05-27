@@ -214,6 +214,9 @@ def build_output_rows(df: pd.DataFrame) -> pd.DataFrame:
     df["current_price"] = prices
     df["net_worth"] = df["quantity"] * df["current_price"]
 
+    # Sort holdings in descending order by net worth
+    df = df.sort_values(by="net_worth", ascending=False).reset_index(drop=True)
+
     total_value = df["net_worth"].sum()
     total_row = pd.DataFrame(
         [{
@@ -269,9 +272,14 @@ def save_output_csv(df: pd.DataFrame, output_path: Path) -> None:
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Calculate portfolio net worth from a CSV of tickers and quantities.")
-    parser.add_argument("--input", "-i", default="portfolio.csv", help="Input portfolio CSV file.")
-    parser.add_argument("--output", "-o", default=None, help="Output CSV file path.")
+    parser = argparse.ArgumentParser(description="Calculate portfolio net worth from a CSV or Excel file of tickers and quantities.")
+    parser.add_argument("--input", "-i", default="/Volumes/Finance/Misc/portfolio/market holding.xlsx",
+                        help="Input portfolio CSV or Excel file (default: '/Volumes/Finance/Misc/portfolio/market holding.xlsx').")
+    # Allow `-o` to be passed without a following filename (nargs='?' with a const sentinel).
+    # - If `--output` is omitted -> args.output is None (do not save)
+    # - If `--output` is passed with no value -> args.output == "" (use generated default filename)
+    parser.add_argument("--output", "-o", nargs="?", const="", default=None,
+                        help="Output CSV file path. If `-o` is provided without a filename, a default name will be used.")
     return parser.parse_args()
 
 
@@ -283,7 +291,7 @@ def main() -> None:
     )
     
     args = parse_args()
-    input_path = Path(args.input)
+    input_path = Path(str(args.input).replace("\\ ", " "))
     
     try:
         logger.info(f"Loading portfolio from {input_path}")
@@ -291,15 +299,24 @@ def main() -> None:
         logger.info(f"Successfully loaded {len(portfolio)} tickers")
 
         timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
-        output_path = Path(args.output or f"portfolio_results_{timestamp}.csv")
 
         logger.info("Fetching current prices...")
         result_df = build_output_rows(portfolio)
-        
-        logger.info(f"Saving results to {output_path}")
-        save_output_csv(result_df, output_path)
+
+        if args.output is None:
+            logger.info("No output file specified; results will not be saved to disk.")
+        else:
+            # args.output == "" means `-o` was supplied without a filename; generate default
+            if args.output == "":
+                output_path = Path(f"portfolio_results_{timestamp}.csv")
+            else:
+                output_path = Path(args.output)
+
+            logger.info(f"Saving results to {output_path}")
+            save_output_csv(result_df, output_path)
+            logger.info(f"Successfully saved results to {output_path}")
+
         print_summary(result_df)
-        logger.info(f"Successfully saved results to {output_path}")
         
     except FileNotFoundError as e:
         logger.error(f"File not found: {e}")
